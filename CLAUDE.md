@@ -10,7 +10,11 @@ A ray tracer in SystemVerilog that runs on an FPGA and shows a 3D scene over HDM
 
 ## Folders
 
-- `src/`: C renderer code
+- `src/`: C code
+  - `main.c`: float renderer, the reference
+  - `ranges.c`: measures number ranges
+  - `fixed.c`, `fixed.h`: fixed-point renderer
+  - `widths.c`: compares fixed-point widths with the float image
 - `images/`: rendered output (`.pgm` files are not committed)
 - `build/`: compiled programs (not committed)
 - `scratch/`: throwaway experiments (not committed)
@@ -45,7 +49,7 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.5b Shadows:** a second ray from each hit point toward the light. Done when spheres cast hard shadows.
 - [x] **1.6a Flat floor:** replace the floor sphere with a plane, still in float. Done when the floor is flat and still catches shadows.
 - [x] **1.6b Number ranges:** measure the smallest and largest value of each step of the math. Done when I know how many integer bits each one needs.
-- [ ] **1.6c Fixed-point renderer:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
+- [x] **1.6c Fixed-point renderer:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
 - [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
 
 ### How the renderer works
@@ -132,6 +136,42 @@ Measured by `src/ranges.c` over the full image, testing every ray against every 
 - Why 8 is cheap: `t >= 8` is the same as `d.y >= -1/8`, so it's one comparison with no divide.
 - If the scene or light changes, rerun `src/ranges.c` and recheck the cap.
 
+### Fixed-point formats
+
+`src/main.c` is the float reference and `src/fixed.c` is the fixed-point version. `src/widths.c` compares them at several widths. Everything is signed. A format of 2.16 means 2 integer bits, including the sign, and 16 fraction bits.
+
+| Value | Format | Total bits |
+|---|---|---|
+| direction, `a`, normal, dot(n, light), gray | 2.16 | 18 |
+| hit point, center, `oc`, `h`, `t` | 4.14 | 18 |
+| 1 / radius | 3.15 | 18 |
+| `c`, radius squared | 8.17 | 25 |
+| brightness before the gray level | 9.16 | 25 |
+| `h*h`, `a*c`, disc | 8.28 | 36 |
+| sqrt input, once disc >= 0 | 2.28 | 30 |
+| sqrt output | 2.14 | 16 |
+
+Why these widths:
+
+- The integer bits come from the number ranges above.
+- The FPGA's DSP blocks multiply 25 x 18 bits signed. These widths fill a DSP without spilling into a second one, so a sphere test is 11 multiplies and about 11 DSPs.
+- The difference from float is more than 1 at 3 of 120,000 pixels, all on outlines or shadow borders. The rest are within 1, and nothing overflows.
+
+| Option | Pixels off by more than 1 | DSPs per sphere test | Why not |
+|---|---|---|---|
+| 12-bit | 5206 | 11 | overflows, and visible errors inside surfaces |
+| 14-bit | 176 | 11 | 16 of them are inside surfaces |
+| 16-bit | 41 | 11 | same DSPs as 18-bit, with more wrong edge pixels |
+| **18-bit (chosen)** | **3** | **11** | |
+| 25-bit | 0 | 16 | 5 more DSPs per test to fix 3 pixels |
+
+How the math is done:
+
+- Add up dot products at full precision, then round once. Rounding adds half of the last kept bit and shifts.
+- Square root and divide make one result bit per step, using shifts, compares, and subtracts. They take 15 and 17 steps, and both round down.
+- If `h - sqrt(disc) <= 0`, the sphere is behind the origin. That's a miss, with no divide.
+- A hit closer than 1/16384 gives `t = 0` with hit still set.
+
 ### Output
 
 After all 120,000 pixels, write the image to a file. On the FPGA, the image array becomes the block RAM frame buffer.
@@ -140,9 +180,9 @@ Suggested simplifications, not final: three spheres and a flat floor, fixed came
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), 1.5b (shadows), 1.6a (flat floor), and 1.6b (number ranges) are done. Step 1.6c (fixed-point renderer) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), 1.5b (shadows), 1.6a (flat floor), 1.6b (number ranges), and 1.6c (fixed-point renderer) are done. Step 1.7 (test data) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
-- Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
+- Bit widths and number formats: chosen on Dec 15, 2026. See Fixed-point formats.
 
 ## How to work with me
 
