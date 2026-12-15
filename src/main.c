@@ -117,30 +117,47 @@ static int closest_hit(ray r, float *t) {
     return closest;
 }
 
-// Outward direction, with length 1, at the point the ray hits at t.
-static vec3 surface_normal(ray r, sphere s, float t) {
-    vec3 hit_point = add(r.origin, scale(r.direction, t));
-    return scale(subtract(hit_point, s.center), 1.0f / s.radius);
+// Whether another sphere blocks the light from reaching point p on the sphere
+// at the given index. Any hit will do, so this stops at the first one. A sphere
+// can't block its own lit side, so it's skipped. That saves a test and means
+// rounding error in p can never make a surface shadow itself.
+static bool in_shadow(vec3 p, int index) {
+    ray to_light = {p, light};
+    for (int i = 0; i < NUM_SPHERES; i++) {
+        float t;  // how far away the blocker is doesn't matter
+        if (i != index && hit_sphere(to_light, scene[i], &t)) {
+            return true;
+        }
+    }
+    return false;
 }
 
-// Brightness of a surface with normal n. Before the gray level scales it, this
-// is 30 facing away from the light, up to 255 facing straight at it.
-static uint8_t shade(vec3 n, float gray) {
-    float facing = dot(n, light);
-    if (facing < 0.0f) {
-        facing = 0.0f;
-    }
-    return round_brightness((30.0f + 225.0f * facing) * gray);
+static vec3 point_at(ray r, float t) {
+    return add(r.origin, scale(r.direction, t));
+}
+
+// Outward direction, with length 1, at point p on the sphere.
+static vec3 surface_normal(vec3 p, sphere s) {
+    return scale(subtract(p, s.center), 1.0f / s.radius);
 }
 
 // Brightness seen along a ray: the closest sphere, or the background on a miss.
+// Before the gray level scales it, a surface is 30 with no direct light, up to
+// 255 facing straight at the light.
 static uint8_t trace(ray r) {
     float t;
     int i = closest_hit(r, &t);
     if (i < 0) {
         return BACKGROUND;
     }
-    return shade(surface_normal(r, scene[i], t), scene[i].gray);
+
+    vec3 p = point_at(r, t);
+    float facing = dot(surface_normal(p, scene[i]), light);
+    // The shadow ray is only traced when the surface faces the light.
+    if (facing <= 0.0f || in_shadow(p, i)) {
+        facing = 0.0f;
+    }
+    return round_brightness((30.0f + 225.0f * facing) * scene[i].gray);
 }
 
 static void render(void) {
@@ -159,30 +176,41 @@ static void print_pixel(int x, int y) {
         printf("pixel (%d, %d): background, brightness = %d\n", x, y, trace(r));
         return;
     }
-    printf("pixel (%d, %d): %s, t = %.6f, brightness = %d\n",
-           x, y, sphere_names[i], t, trace(r));
+
+    vec3 p = point_at(r, t);
+    const char *state = "lit";
+    if (dot(surface_normal(p, scene[i]), light) <= 0.0f) {
+        state = "faces away from the light";
+    } else if (in_shadow(p, i)) {
+        state = "in shadow";
+    }
+    printf("pixel (%d, %d): %s, %s, brightness = %d\n",
+           x, y, sphere_names[i], state, trace(r));
 }
 
-// Print how many pixels show each sphere and the background.
-static void print_pixel_counts(void) {
-    int counts[NUM_SPHERES] = {0};
-    int background = 0;
+// Print how many pixels on each sphere face the light but are blocked.
+static void print_shadow_counts(void) {
+    int blocked[NUM_SPHERES] = {0};
     for (int y = 0; y < HEIGHT; y++) {
         for (int x = 0; x < WIDTH; x++) {
+            ray r = camera_ray(x, y);
             float t;
-            int i = closest_hit(camera_ray(x, y), &t);
+            int i = closest_hit(r, &t);
             if (i < 0) {
-                background++;
-            } else {
-                counts[i]++;
+                continue;
+            }
+            vec3 p = point_at(r, t);
+            if (dot(surface_normal(p, scene[i]), light) > 0.0f &&
+                in_shadow(p, i)) {
+                blocked[i]++;
             }
         }
     }
 
     for (int i = 0; i < NUM_SPHERES; i++) {
-        printf("%s: %d pixels\n", sphere_names[i], counts[i]);
+        printf("%s: %d pixels face the light but are blocked\n",
+               sphere_names[i], blocked[i]);
     }
-    printf("background: %d pixels\n", background);
 }
 
 // Save the image as a binary PGM (P5) file. Returns 0 on success, -1 on error.
@@ -211,9 +239,9 @@ static int write_pgm(const char *path) {
 int main(void) {
     print_pixel(200, 150);
     print_pixel(110, 165);
-    print_pixel(280, 180);
+    print_pixel(150, 230);
     print_pixel(200, 280);
-    print_pixel_counts();
+    print_shadow_counts();
 
     render();
     if (write_pgm("images/image.pgm") != 0) {

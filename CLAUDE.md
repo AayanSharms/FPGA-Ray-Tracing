@@ -42,7 +42,7 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.3 One sphere:** test each ray against a sphere. Done when a flat, round circle shows up.
 - [x] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
 - [x] **1.5a Closest hit:** several spheres, keeping the nearest one each ray hits. Done when spheres overlap correctly.
-- [ ] **1.5b Shadows:** a second ray from each hit point toward the light. Done when spheres cast hard shadows.
+- [x] **1.5b Shadows:** a second ray from each hit point toward the light. Done when spheres cast hard shadows.
 - [ ] **1.6 Fixed point:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
 - [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
 
@@ -92,6 +92,13 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 - Surface normal: `n = (P - center) / radius`, which has length 1.
 - Brightness: `(30 + 225 * max(0, dot(n, light))) * gray`, rounded to the nearest whole number once, at the end. Surfaces facing away from the light get `30 * gray`.
 
+### Shadows
+
+- If `dot(n, light) > 0`, trace a shadow ray from `P` in the light direction. If it hits any other sphere with `t > 0`, the light is blocked and the brightness is `30 * gray`.
+- If `dot(n, light) <= 0`, the brightness is already `30 * gray`, so there's no shadow ray.
+- Any hit is enough, so stop at the first one. There's no need to find the closest.
+- Skip the sphere that `P` is on. A sphere can't block its own lit side, and skipping it means rounding error in `P` can't make a surface shadow itself. No small offset is needed.
+
 ### Output
 
 After all 120,000 pixels, write the image to a file. On the FPGA, the image array becomes the block RAM frame buffer.
@@ -100,7 +107,7 @@ Suggested simplifications, not final: four spheres, fixed camera, directional li
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), and 1.5a (closest hit) are done. Step 1.5b (shadows) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), and 1.5b (shadows) are done. Step 1.6 (fixed point) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 
