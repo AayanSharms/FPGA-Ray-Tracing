@@ -44,7 +44,7 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.5a Closest hit:** several spheres, keeping the nearest one each ray hits. Done when spheres overlap correctly.
 - [x] **1.5b Shadows:** a second ray from each hit point toward the light. Done when spheres cast hard shadows.
 - [x] **1.6a Flat floor:** replace the floor sphere with a plane, still in float. Done when the floor is flat and still catches shadows.
-- [ ] **1.6b Number ranges:** measure the smallest and largest value of each step of the math. Done when I know how many integer bits each one needs.
+- [x] **1.6b Number ranges:** measure the smallest and largest value of each step of the math. Done when I know how many integer bits each one needs.
 - [ ] **1.6c Fixed-point renderer:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
 - [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
 
@@ -79,7 +79,7 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 
 - Floor: a plane at y = -1 with gray 0.5 and normal (0, 1, 0). All three spheres touch it. A camera ray hits it only if `d.y < 0`, at `t = -1 / d.y`.
 - Why the floor isn't a sphere: it used to be one with radius 100, and that needed about 7 extra bits in `h*h` for camera rays (a maximum of about 3842 instead of 29).
-- Watch in 1.6b: floor points near the horizon are up to 512 away in z, so `h*h` in their shadow rays reaches about 224,000. With the floor sphere, shadow rays only reached about 4,700.
+- The catch: floor points near the horizon are up to 512 away, which makes shadow rays worse. The cap under Number ranges fixes that.
 - Closest hit: test the ray against every sphere and the floor, and keep the one with the smallest `t > 0`. If none hit, it's a miss and the pixel is the background gray. Every `t` uses the same `d`, so comparing `t` is the same as comparing distance.
 - A point on the ray is `origin + t * d`. It's on the sphere when its distance from the center equals the radius, which gives `a*t*t - 2*h*t + c = 0`:
   - `oc = center - origin`
@@ -103,6 +103,35 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 - Floor points can be shadowed by any sphere. The floor never blocks light, so shadow rays don't test it.
 - Skip the sphere that `P` is on. A sphere can't block its own lit side, and skipping it means rounding error in `P` can't make a surface shadow itself. No small offset is needed.
 
+### Number ranges
+
+Measured by `src/ranges.c` over the full image, testing every ray against every sphere. Shadow rays are measured with the floor cap below. Bits are the integer bits needed for both kinds of ray, including the sign bit.
+
+| Value | Camera rays | Shadow rays | Bits |
+|---|---|---|---|
+| direction | -0.78 to 1 | -0.67 to 0.67 | 2 |
+| oc | -1.6 to 4 | -7.74 to 7.14 | 4 |
+| a | 1 to 1.95 | 1 | 2 |
+| h | 1.13 to 5.42 | -2.43 to 6.50 | 4 |
+| c | 5.84 to 18.16 | 0 to 83.19 | 8 |
+| h*h | 1.27 to 29.40 | 0 to 42.22 | 7 |
+| a*c | 5.84 to 35.38 | 0 to 83.19 | 8 |
+| disc, all rays | -28.74 to 1 | -74.69 to 0.80 | 8 |
+| disc, when it's >= 0 | 0 to 1 | 0 to 0.80 | 2 |
+| sqrt(disc) | 0 to 1 | 0 to 0.89 | 2 |
+| h - sqrt(disc) | 2 to 4.97 | -2.50 to 1.78 | 4 |
+| t, sphere hits | 1.7 to 4.14 | 0 to 1.78 | 4 |
+| t, floor hits | 1.71 to 512, or below 8 with the cap | none | 4 |
+| hit point | -6.14 to 7.88 with the cap | same | 4 |
+| normal | -1 to 1 | none | 2 |
+| dot(n, light) | -0.63 to 1 | none | 2 |
+
+- Some values that only just reach 1 could squeeze into 1 bit. They get 2 so that rounding up to 1.0 can't overflow.
+- Floor cap: floor points with `t >= 8` skip the shadow ray and count as lit. Without it, hit points need 11 bits, `h` needs 10, and `c` needs 20.
+- Why 8 is safe: the farthest floor point in shadow that the camera sees is at t = 4.88. Counting shadow hidden behind spheres, the farthest edge is t = 5.69.
+- Why 8 is cheap: `t >= 8` is the same as `d.y >= -1/8`, so it's one comparison with no divide.
+- If the scene or light changes, rerun `src/ranges.c` and recheck the cap.
+
 ### Output
 
 After all 120,000 pixels, write the image to a file. On the FPGA, the image array becomes the block RAM frame buffer.
@@ -111,7 +140,7 @@ Suggested simplifications, not final: three spheres and a flat floor, fixed came
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), 1.5b (shadows), and 1.6a (flat floor) are done. Step 1.6b (number ranges) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), 1.5b (shadows), 1.6a (flat floor), and 1.6b (number ranges) are done. Step 1.6c (fixed-point renderer) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 
