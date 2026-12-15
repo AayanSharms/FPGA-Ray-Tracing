@@ -63,7 +63,16 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 - Directions are not normalized, which avoids a square root and a divide.
 - Corner rays should be about (±0.779, ±0.584, 1).
 - Sky (the background): uses `dy` only, from 80 at the top row to 230 at the bottom row.
-- Center test (a check only, not part of the renderer): `230 - 150 * (dx*dx + dy*dy) / 0.9483`. Bright in the middle, 80 at the corners.
+
+### Sphere test
+
+- Scene for step 1.3: one sphere at (0, 0, 3) with radius 1. A hit is 255 and a miss is the sky.
+- A point on the ray is `origin + t * d`. It's on the sphere when its distance from the center equals the radius, which gives `a*t*t - 2*h*t + c = 0`:
+  - `oc = center - origin`
+  - `a = dot(d, d)`, `h = dot(d, oc)`, `c = dot(oc, oc) - radius*radius`
+  - `disc = h*h - a*c`. If `disc < 0`, it's a miss.
+  - `t = (h - sqrt(disc)) / a`, the nearer crossing. Only count it as a hit if `t > 0`.
+- `d` is not normalized, so `a` is not 1 and `t` is not the distance. The distance is `t * sqrt(a)`.
 
 ### Output
 
@@ -82,7 +91,7 @@ Suggested simplifications, not final: four spheres, fixed camera, directional li
 - I know SystemVerilog, FSMs, FSM + datapath design, testbenches, 800x600 HDMI video, and C from CMU's 18-240. Don't re-explain those.
 - New to me: ray tracing, fractional fixed point, DSP blocks, hardware divide and square root, deep pipelines, block RAM frame buffers, and timing closure. Explain these as they come up.
 - I need to be able to explain this design in interviews. For big choices like bit widths, pipeline stages, and the number of sphere-test units, give me two or three options with the costs and let me pick.
-- Work in plain C, not C++. From the project root, build with `gcc src/main.c -o build/raytracer` and run with `./build/raytracer`.
+- Work in plain C, not C++. From the project root, build with `gcc -Wall -Wextra src/main.c -o build/raytracer -lm` and run with `./build/raytracer`.
 - Keep explanations clear, direct, and conversational.
 
 ## Checks

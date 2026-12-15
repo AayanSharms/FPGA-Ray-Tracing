@@ -1,3 +1,5 @@
+#include <math.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +20,26 @@ typedef struct {
     vec3 direction;
 } ray;
 
+typedef struct {
+    vec3 center;
+    float radius;
+} sphere;
+
+// The values worked out along the way in the ray-sphere test.
+typedef struct {
+    float a, h, c, disc;
+} sphere_terms;
+
+static const sphere scene_sphere = {{0.0f, 0.0f, 3.0f}, 1.0f};
+
+static vec3 subtract(vec3 u, vec3 v) {
+    return (vec3){u.x - v.x, u.y - v.y, u.z - v.z};
+}
+
+static float dot(vec3 u, vec3 v) {
+    return u.x * v.x + u.y * v.y + u.z * v.z;
+}
+
 // Ray from the camera at (0, 0, 0) through the center of pixel (x, y).
 // The image window is at z = 1 and each pixel is 1/256 wide and tall.
 // The direction is not normalized.
@@ -35,14 +57,6 @@ static uint8_t round_brightness(float value) {
     return (uint8_t)(value + 0.5f);
 }
 
-// Check only, not part of the renderer: bright in the middle, 80 at the
-// corners. 0.9483 is dx*dx + dy*dy at a corner.
-static uint8_t center_test(ray r) {
-    float dx = r.direction.x;
-    float dy = r.direction.y;
-    return round_brightness(230.0f - 150.0f * (dx * dx + dy * dy) / 0.9483f);
-}
-
 // Background: fades evenly from 80 at the top row to 230 at the bottom row.
 static uint8_t sky(ray r) {
     const float top = 149.5f / 256.0f;  // direction.y at the top row
@@ -50,20 +64,90 @@ static uint8_t sky(ray r) {
     return round_brightness(80.0f + 150.0f * t);
 }
 
-// Fill the image, using the given function to turn each ray into a brightness.
-static void render(uint8_t (*brightness)(ray)) {
+// Points on the ray are origin + t * direction. Setting the distance from the
+// sphere's center equal to the radius gives a*t*t - 2*h*t + c = 0.
+static sphere_terms get_sphere_terms(ray r, sphere s) {
+    vec3 oc = subtract(s.center, r.origin);
+    sphere_terms k;
+    k.a = dot(r.direction, r.direction);
+    k.h = dot(r.direction, oc);
+    k.c = dot(oc, oc) - s.radius * s.radius;
+    k.disc = k.h * k.h - k.a * k.c;
+    return k;
+}
+
+// Returns whether the ray hits the sphere. On a hit, sets *t to the nearer
+// crossing. On a miss, *t is left alone.
+static bool hit_sphere(ray r, sphere s, float *t) {
+    sphere_terms k = get_sphere_terms(r, s);
+    if (k.disc < 0.0f) {
+        return false;
+    }
+
+    float near_t = (k.h - sqrtf(k.disc)) / k.a;
+    if (near_t <= 0.0f) {
+        return false;  // not in front of the ray's origin
+    }
+    *t = near_t;
+    return true;
+}
+
+// Brightness seen along a ray: flat white on the sphere, sky everywhere else.
+static uint8_t trace(ray r) {
+    float t;
+    if (hit_sphere(r, scene_sphere, &t)) {
+        return 255;
+    }
+    return sky(r);
+}
+
+static void render(void) {
     for (int y = 0; y < HEIGHT; y++) {
         for (int x = 0; x < WIDTH; x++) {
-            image[y][x] = brightness(camera_ray(x, y));
+            image[y][x] = trace(camera_ray(x, y));
         }
     }
 }
 
-static void print_ray(int x, int y) {
+static void print_sphere_test(int x, int y) {
     ray r = camera_ray(x, y);
-    printf("pixel (%3d, %3d): origin (%g, %g, %g), direction (%9.6f, %9.6f, %g)\n",
-           x, y, r.origin.x, r.origin.y, r.origin.z,
-           r.direction.x, r.direction.y, r.direction.z);
+    sphere_terms k = get_sphere_terms(r, scene_sphere);
+    printf("pixel (%d, %d): a = %.6f, h = %.6f, c = %.6f, disc = %.6f, ",
+           x, y, k.a, k.h, k.c, k.disc);
+
+    float t;
+    if (hit_sphere(r, scene_sphere, &t)) {
+        printf("t = %.6f (hit)\n", t);
+    } else {
+        printf("no t (miss)\n");
+    }
+}
+
+// Print how many pixels hit the sphere and the columns and rows they span.
+static void print_hit_bounds(void) {
+    int count = 0;
+    int first_x = WIDTH, last_x = -1;
+    int first_y = HEIGHT, last_y = -1;
+
+    for (int y = 0; y < HEIGHT; y++) {
+        for (int x = 0; x < WIDTH; x++) {
+            float t;
+            if (!hit_sphere(camera_ray(x, y), scene_sphere, &t)) {
+                continue;
+            }
+            count++;
+            if (x < first_x) first_x = x;
+            if (x > last_x) last_x = x;
+            if (y < first_y) first_y = y;
+            if (y > last_y) last_y = y;
+        }
+    }
+
+    printf("hit pixels: %d\n", count);
+    if (count > 0) {
+        printf("columns %d to %d, rows %d to %d\n",
+               first_x, last_x, first_y, last_y);
+    }
 }
 
 // Save the image as a binary PGM (P5) file. Returns 0 on success, -1 on error.
@@ -90,18 +174,11 @@ static int write_pgm(const char *path) {
 }
 
 int main(void) {
-    print_ray(0, 0);
-    print_ray(WIDTH - 1, 0);
-    print_ray(0, HEIGHT - 1);
-    print_ray(WIDTH - 1, HEIGHT - 1);
-    print_ray(200, 150);
+    print_sphere_test(200, 150);
+    print_sphere_test(0, 0);
+    print_hit_bounds();
 
-    render(center_test);
-    if (write_pgm("images/center_test.pgm") != 0) {
-        return EXIT_FAILURE;
-    }
-
-    render(sky);
+    render();
     if (write_pgm("images/image.pgm") != 0) {
         return EXIT_FAILURE;
     }
