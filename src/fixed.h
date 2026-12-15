@@ -56,6 +56,13 @@ pixel_result fixed_trace(int x, int y);
 sphere_result fixed_sphere_test(fixed_vec3 origin, fixed_vec3 dir,
                                 fixed_vec3 center, int32_t radius_squared);
 
+// If set, this is called with every sphere test fixed_trace runs. The test data
+// generator uses it to capture the renderer's real inputs and outputs.
+typedef void (*sphere_test_listener)(bool is_shadow_ray, fixed_vec3 origin,
+                                     fixed_vec3 dir, fixed_vec3 center,
+                                     int32_t radius_squared, sphere_result r);
+extern sphere_test_listener fixed_listener;
+
 // How many values haven't fit in their width since the last init or clear.
 long fixed_overflows(void);
 void fixed_clear_overflows(void);

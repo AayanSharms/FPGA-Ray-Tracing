@@ -15,6 +15,8 @@ A ray tracer in SystemVerilog that runs on an FPGA and shows a 3D scene over HDM
   - `ranges.c`: measures number ranges
   - `fixed.c`, `fixed.h`: fixed-point renderer
   - `widths.c`: compares fixed-point widths with the float image
+  - `make_vectors.c`, `check_vectors.c`, `vectors.h`: write and check the test data
+- `testdata/`: sphere test vectors for the Phase 3 testbench (format in `testdata/README.md`)
 - `images/`: rendered output (`.pgm` files are not committed)
 - `build/`: compiled programs (not committed)
 - `scratch/`: throwaway experiments (not committed)
@@ -50,7 +52,7 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.6a Flat floor:** replace the floor sphere with a plane, still in float. Done when the floor is flat and still catches shadows.
 - [x] **1.6b Number ranges:** measure the smallest and largest value of each step of the math. Done when I know how many integer bits each one needs.
 - [x] **1.6c Fixed-point renderer:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
-- [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
+- [x] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
 
 ### How the renderer works
 
@@ -180,7 +182,7 @@ Suggested simplifications, not final: three spheres and a flat floor, fixed came
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), 1.5b (shadows), 1.6a (flat floor), 1.6b (number ranges), and 1.6c (fixed-point renderer) are done. Step 1.7 (test data) is next, as of Dec 15, 2026.
+- Phase 1 (C renderer) is done, as of Dec 15, 2026. Phase 2 (frame buffer) is next and hasn't been started.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: chosen on Dec 15, 2026. See Fixed-point formats.
 

@@ -39,6 +39,7 @@ static fixed_sphere scene[NUM_SPHERES];
 static fixed_vec3 light;
 static int32_t floor_y, floor_gray;
 static long overflows[NUM_SIGNALS];
+sphere_test_listener fixed_listener;
 
 // ---------------------------------------------------------------------------
 // Fixed-point building blocks
@@ -236,10 +237,21 @@ sphere_result fixed_sphere_test(fixed_vec3 origin, fixed_vec3 dir,
                                         a, fmt.a.frac_bits)};
 }
 
+// Test a ray against one sphere in the scene.
+static sphere_result test_scene_sphere(bool is_shadow_ray, fixed_vec3 origin,
+                                       fixed_vec3 dir, int i) {
+    sphere_result r = fixed_sphere_test(origin, dir, scene[i].center,
+                                        scene[i].radius_squared);
+    if (fixed_listener != NULL) {
+        fixed_listener(is_shadow_ray, origin, dir, scene[i].center,
+                       scene[i].radius_squared, r);
+    }
+    return r;
+}
+
 static bool in_shadow(fixed_vec3 p, int surface) {
     for (int i = 0; i < NUM_SPHERES; i++) {
-        if (i != surface && fixed_sphere_test(p, light, scene[i].center,
-                                              scene[i].radius_squared).hit) {
+        if (i != surface && test_scene_sphere(true, p, light, i).hit) {
             return true;
         }
     }
@@ -263,8 +275,7 @@ pixel_result fixed_trace(int x, int y) {
     int surface = -1;
     int32_t t = 0;
     for (int i = 0; i < NUM_SPHERES; i++) {
-        sphere_result r = fixed_sphere_test(camera, dir, scene[i].center,
-                                            scene[i].radius_squared);
+        sphere_result r = test_scene_sphere(false, camera, dir, i);
         if (r.hit && (surface < 0 || r.t < t)) {
             surface = i;
             t = r.t;
