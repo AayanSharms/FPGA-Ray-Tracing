@@ -7,6 +7,9 @@
 #define WIDTH  400
 #define HEIGHT 300
 
+// Brightness of a pixel whose ray hits nothing.
+#define BACKGROUND 128
+
 // One brightness byte per pixel, row by row from the top-left corner.
 // On the FPGA, this array becomes the block RAM frame buffer.
 static uint8_t image[HEIGHT][WIDTH];
@@ -25,15 +28,21 @@ typedef struct {
     float radius;
 } sphere;
 
-// The values worked out along the way in the ray-sphere test.
-typedef struct {
-    float a, h, c, disc;
-} sphere_terms;
-
 static const sphere scene_sphere = {{0.0f, 0.0f, 3.0f}, 1.0f};
+
+// Direction toward the light, with length 1. The light is so far away that
+// this is the same everywhere in the scene.
+static const vec3 light = {1.0f / 3.0f, 2.0f / 3.0f, -2.0f / 3.0f};
+static vec3 add(vec3 u, vec3 v) {
+    return (vec3){u.x + v.x, u.y + v.y, u.z + v.z};
+}
 
 static vec3 subtract(vec3 u, vec3 v) {
     return (vec3){u.x - v.x, u.y - v.y, u.z - v.z};
+}
+
+static vec3 scale(vec3 v, float k) {
+    return (vec3){v.x * k, v.y * k, v.z * k};
 }
 
 static float dot(vec3 u, vec3 v) {
@@ -57,34 +66,21 @@ static uint8_t round_brightness(float value) {
     return (uint8_t)(value + 0.5f);
 }
 
-// Background: fades evenly from 80 at the top row to 230 at the bottom row.
-static uint8_t sky(ray r) {
-    const float top = 149.5f / 256.0f;  // direction.y at the top row
-    float t = (top - r.direction.y) / (2.0f * top);  // 0 at top, 1 at bottom
-    return round_brightness(80.0f + 150.0f * t);
-}
-
 // Points on the ray are origin + t * direction. Setting the distance from the
 // sphere's center equal to the radius gives a*t*t - 2*h*t + c = 0.
-static sphere_terms get_sphere_terms(ray r, sphere s) {
-    vec3 oc = subtract(s.center, r.origin);
-    sphere_terms k;
-    k.a = dot(r.direction, r.direction);
-    k.h = dot(r.direction, oc);
-    k.c = dot(oc, oc) - s.radius * s.radius;
-    k.disc = k.h * k.h - k.a * k.c;
-    return k;
-}
-
 // Returns whether the ray hits the sphere. On a hit, sets *t to the nearer
 // crossing. On a miss, *t is left alone.
 static bool hit_sphere(ray r, sphere s, float *t) {
-    sphere_terms k = get_sphere_terms(r, s);
-    if (k.disc < 0.0f) {
+    vec3 oc = subtract(s.center, r.origin);
+    float a = dot(r.direction, r.direction);
+    float h = dot(r.direction, oc);
+    float c = dot(oc, oc) - s.radius * s.radius;
+    float disc = h * h - a * c;
+    if (disc < 0.0f) {
         return false;
     }
 
-    float near_t = (k.h - sqrtf(k.disc)) / k.a;
+    float near_t = (h - sqrtf(disc)) / a;
     if (near_t <= 0.0f) {
         return false;  // not in front of the ray's origin
     }
@@ -92,13 +88,29 @@ static bool hit_sphere(ray r, sphere s, float *t) {
     return true;
 }
 
-// Brightness seen along a ray: flat white on the sphere, sky everywhere else.
+// Outward direction, with length 1, at the point the ray hits at t.
+static vec3 surface_normal(ray r, sphere s, float t) {
+    vec3 hit_point = add(r.origin, scale(r.direction, t));
+    return scale(subtract(hit_point, s.center), 1.0f / s.radius);
+}
+
+// Brightness of a surface with normal n: 30 facing away from the light, up to
+// 255 facing straight at it.
+static uint8_t shade(vec3 n) {
+    float facing = dot(n, light);
+    if (facing < 0.0f) {
+        facing = 0.0f;
+    }
+    return round_brightness(30.0f + 225.0f * facing);
+}
+
+// Brightness seen along a ray: the shaded sphere, or the background on a miss.
 static uint8_t trace(ray r) {
     float t;
     if (hit_sphere(r, scene_sphere, &t)) {
-        return 255;
+        return shade(surface_normal(r, scene_sphere, t));
     }
-    return sky(r);
+    return BACKGROUND;
 }
 
 static void render(void) {
@@ -109,45 +121,36 @@ static void render(void) {
     }
 }
 
-static void print_sphere_test(int x, int y) {
+static void print_shading(int x, int y) {
     ray r = camera_ray(x, y);
-    sphere_terms k = get_sphere_terms(r, scene_sphere);
-    printf("pixel (%d, %d): a = %.6f, h = %.6f, c = %.6f, disc = %.6f, ",
-           x, y, k.a, k.h, k.c, k.disc);
-
     float t;
-    if (hit_sphere(r, scene_sphere, &t)) {
-        printf("t = %.6f (hit)\n", t);
-    } else {
-        printf("no t (miss)\n");
+    if (!hit_sphere(r, scene_sphere, &t)) {
+        printf("pixel (%d, %d): miss\n", x, y);
+        return;
     }
+    vec3 n = surface_normal(r, scene_sphere, t);
+    printf("pixel (%d, %d): n = (%.6f, %.6f, %.6f), dot = %.6f, brightness = %d\n",
+           x, y, n.x, n.y, n.z, dot(n, light), shade(n));
 }
 
-// Print how many pixels hit the sphere and the columns and rows they span.
-static void print_hit_bounds(void) {
-    int count = 0;
-    int first_x = WIDTH, last_x = -1;
-    int first_y = HEIGHT, last_y = -1;
-
+// Print how many hit pixels face away from the light (dot product <= 0).
+static void print_unlit_count(void) {
+    int hits = 0;
+    int unlit = 0;
     for (int y = 0; y < HEIGHT; y++) {
         for (int x = 0; x < WIDTH; x++) {
+            ray r = camera_ray(x, y);
             float t;
-            if (!hit_sphere(camera_ray(x, y), scene_sphere, &t)) {
+            if (!hit_sphere(r, scene_sphere, &t)) {
                 continue;
             }
-            count++;
-            if (x < first_x) first_x = x;
-            if (x > last_x) last_x = x;
-            if (y < first_y) first_y = y;
-            if (y > last_y) last_y = y;
+            hits++;
+            if (dot(surface_normal(r, scene_sphere, t), light) <= 0.0f) {
+                unlit++;
+            }
         }
     }
-
-    printf("hit pixels: %d\n", count);
-    if (count > 0) {
-        printf("columns %d to %d, rows %d to %d\n",
-               first_x, last_x, first_y, last_y);
-    }
+    printf("hit pixels with dot <= 0: %d of %d\n", unlit, hits);
 }
 
 // Save the image as a binary PGM (P5) file. Returns 0 on success, -1 on error.
@@ -174,9 +177,10 @@ static int write_pgm(const char *path) {
 }
 
 int main(void) {
-    print_sphere_test(200, 150);
-    print_sphere_test(0, 0);
-    print_hit_bounds();
+    print_shading(200, 150);
+    print_shading(230, 75);
+    print_shading(200, 235);
+    print_unlit_count();
 
     render();
     if (write_pgm("images/image.pgm") != 0) {

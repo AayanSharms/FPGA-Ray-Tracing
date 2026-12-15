@@ -40,7 +40,7 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.1 Image output:** save a 400x300 grayscale gradient as `images/image.pgm`. Done when it opens on the Mac, black on the left and white on the right.
 - [x] **1.2 Camera rays:** work out a ray direction for each pixel, then turn the ray into a brightness. Done when the printed corner rays are right, the center test is bright in the middle, and the sky fades from dark at the top to light at the bottom.
 - [x] **1.3 One sphere:** test each ray against a sphere. Done when a flat, round circle shows up.
-- [ ] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
+- [x] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
 - [ ] **1.5 Full scene:** several spheres, closest hit, and shadow rays. Done when spheres overlap correctly and cast hard shadows.
 - [ ] **1.6 Fixed point:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
 - [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
@@ -62,17 +62,24 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 - Ray direction for pixel (x, y): `dx = (x - 199.5) / 256`, `dy = (149.5 - y) / 256`, `dz = 1`. `dy` is flipped because y = 0 is the top row.
 - Directions are not normalized, which avoids a square root and a divide.
 - Corner rays should be about (±0.779, ±0.584, 1).
-- Sky (the background): uses `dy` only, from 80 at the top row to 230 at the bottom row.
+- Background: a flat gray of 128 for every ray that misses. (Step 1.2 used a vertical sky gradient, since replaced.)
 
 ### Sphere test
 
-- Scene for step 1.3: one sphere at (0, 0, 3) with radius 1. A hit is 255 and a miss is the sky.
+- Scene for steps 1.3 and 1.4: one sphere at (0, 0, 3) with radius 1. A miss is the background gray.
 - A point on the ray is `origin + t * d`. It's on the sphere when its distance from the center equals the radius, which gives `a*t*t - 2*h*t + c = 0`:
   - `oc = center - origin`
   - `a = dot(d, d)`, `h = dot(d, oc)`, `c = dot(oc, oc) - radius*radius`
   - `disc = h*h - a*c`. If `disc < 0`, it's a miss.
   - `t = (h - sqrt(disc)) / a`, the nearer crossing. Only count it as a hit if `t > 0`.
 - `d` is not normalized, so `a` is not 1 and `t` is not the distance. The distance is `t * sqrt(a)`.
+
+### Shading
+
+- One directional light. The direction toward it is (1/3, 2/3, -2/3): right, up, and back toward the camera. Its length is already 1.
+- Hit point: `P = origin + t * d`
+- Surface normal: `n = (P - center) / radius`, which has length 1.
+- Brightness: `30 + 225 * max(0, dot(n, light))`, rounded to the nearest whole number. Surfaces facing away from the light get 30.
 
 ### Output
 
@@ -82,7 +89,7 @@ Suggested simplifications, not final: four spheres, fixed camera, directional li
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), and 1.3 (one sphere) are done. Step 1.4 (shading) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), and 1.4 (shading) are done. Step 1.5 (full scene) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 
