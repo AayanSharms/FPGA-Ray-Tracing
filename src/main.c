@@ -46,7 +46,7 @@ static int write_pgm(const char *path) {
 int main(void) {
     render();
 
-    if (write_pgm("image.pgm") != 0) {
+    if (write_pgm("images/image.pgm") != 0) {
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

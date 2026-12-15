@@ -1,5 +1,10 @@
-# Compiled program
-/raytracer
+# Compiled programs
+/build/*
+!/build/.gitkeep
 
 # Rendered output
-/image.pgm
+/images/*.pgm
+
+# Throwaway experiments
+/scratch/*
+!/scratch/.gitkeep

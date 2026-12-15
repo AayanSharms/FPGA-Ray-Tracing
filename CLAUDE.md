@@ -8,6 +8,15 @@ A ray tracer in SystemVerilog that runs on an FPGA and shows a 3D scene over HDM
 - Tools: Vivado, VCS, SystemVerilog, C, Python
 - Repo: https://github.com/AayanSharms/FPGA-Ray-Tracing
 
+## Folders
+
+- `src/`: C renderer code
+- `images/`: rendered output (`.pgm` files are not committed)
+- `build/`: compiled programs (not committed)
+- `scratch/`: throwaway experiments (not committed)
+
+Run everything from the project root, since the renderer saves to `images/` relative to where it's run.
+
 ## First version
 
 - 400x300 image stored in block RAM, doubled to fill an 800x600 HDMI output (40 MHz pixel clock)
@@ -28,8 +37,8 @@ This is the suggested plan. Update it as decisions change.
 
 Do these one at a time. Don't jump ahead.
 
-- [ ] **1.1 Image output:** save a 400x300 grayscale gradient as `image.pgm`. Done when it opens on the Mac, black on the left and white on the right.
-- [ ] **1.2 Camera rays:** work out a ray direction for each pixel and shade by direction. Done when there is a smooth gray sky fade.
+- [x] **1.1 Image output:** save a 400x300 grayscale gradient as `images/image.pgm`. Done when it opens on the Mac, black on the left and white on the right.
+- [ ] **1.2 Camera rays:** work out a ray direction for each pixel, then turn the ray into a brightness. Done when the printed corner rays are right, the center test is bright in the middle, and the sky fades from dark at the top to light at the bottom.
 - [ ] **1.3 One sphere:** test each ray against a sphere. Done when a flat, round circle shows up.
 - [ ] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
 - [ ] **1.5 Full scene:** several spheres, closest hit, and shadow rays. Done when spheres overlap correctly and cast hard shadows.
@@ -44,13 +53,27 @@ For each pixel, shoot a ray from the camera through that pixel and keep the clos
 - Hit, but a second ray toward the light is blocked: store a dark gray.
 - Hit and lit: store a brightness based on how directly the surface faces the light.
 
+There is no sphere until 1.3 and no light until 1.4. Before that, brightness is just a rule we picked, not lighting.
+
+### Camera and rays
+
+- Camera at (0, 0, 0). +x is right, +y is up, +z is forward.
+- The image window is at z = 1, and each pixel is 1/256 wide and tall. A power of two makes the divide a shift in hardware.
+- Ray direction for pixel (x, y): `dx = (x - 199.5) / 256`, `dy = (149.5 - y) / 256`, `dz = 1`. `dy` is flipped because y = 0 is the top row.
+- Directions are not normalized, which avoids a square root and a divide.
+- Corner rays should be about (±0.779, ±0.584, 1).
+- Sky (the background): uses `dy` only, from 80 at the top row to 230 at the bottom row.
+- Center test (a check only, not part of the renderer): `230 - 150 * (dx*dx + dy*dy) / 0.9483`. Bright in the middle, 80 at the corners.
+
+### Output
+
 After all 120,000 pixels, write the image to a file. On the FPGA, the image array becomes the block RAM frame buffer.
 
 Suggested simplifications, not final: four spheres, fixed camera, directional light, one shared sphere-test unit, everything at 40 MHz to start.
 
 ## Status
 
-- Phase 1, step 1.1 (image output) is next. No code yet as of Dec 15, 2026.
+- Step 1.1 (image output) is done. Step 1.2 (camera rays) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 
@@ -59,7 +82,7 @@ Suggested simplifications, not final: four spheres, fixed camera, directional li
 - I know SystemVerilog, FSMs, FSM + datapath design, testbenches, 800x600 HDMI video, and C from CMU's 18-240. Don't re-explain those.
 - New to me: ray tracing, fractional fixed point, DSP blocks, hardware divide and square root, deep pipelines, block RAM frame buffers, and timing closure. Explain these as they come up.
 - I need to be able to explain this design in interviews. For big choices like bit widths, pipeline stages, and the number of sphere-test units, give me two or three options with the costs and let me pick.
-- Work in plain C, not C++. Build with `gcc main.c -o raytracer`.
+- Work in plain C, not C++. From the project root, build with `gcc src/main.c -o build/raytracer` and run with `./build/raytracer`.
 - Keep explanations clear, direct, and conversational.
 
 ## Checks
