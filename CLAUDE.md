@@ -39,7 +39,7 @@ Do these one at a time. Don't jump ahead.
 
 - [x] **1.1 Image output:** save a 400x300 grayscale gradient as `images/image.pgm`. Done when it opens on the Mac, black on the left and white on the right.
 - [x] **1.2 Camera rays:** work out a ray direction for each pixel, then turn the ray into a brightness. Done when the printed corner rays are right, the center test is bright in the middle, and the sky fades from dark at the top to light at the bottom.
-- [ ] **1.3 One sphere:** test each ray against a sphere. Done when a flat, round circle shows up.
+- [x] **1.3 One sphere:** test each ray against a sphere. Done when a flat, round circle shows up.
 - [ ] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
 - [ ] **1.5 Full scene:** several spheres, closest hit, and shadow rays. Done when spheres overlap correctly and cast hard shadows.
 - [ ] **1.6 Fixed point:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
@@ -82,7 +82,7 @@ Suggested simplifications, not final: four spheres, fixed camera, directional li
 
 ## Status
 
-- Steps 1.1 (image output) and 1.2 (camera rays) are done. Step 1.3 (one sphere) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), and 1.3 (one sphere) are done. Step 1.4 (shading) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 
