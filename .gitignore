@@ -8,3 +8,6 @@
 # Throwaway experiments
 /scratch/*
 !/scratch/.gitkeep
+
+# macOS folder settings
+.DS_Store

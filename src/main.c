@@ -26,13 +26,27 @@ typedef struct {
 typedef struct {
     vec3 center;
     float radius;
+    float gray;  // 0 is black, 1 is full brightness
 } sphere;
 
-static const sphere scene_sphere = {{0.0f, 0.0f, 3.0f}, 1.0f};
+#define NUM_SPHERES 4
+
+static const sphere scene[NUM_SPHERES] = {
+    {{ 0.0f,    0.0f, 3.0f},   1.0f, 1.0f},
+    {{-1.6f,   -0.3f, 4.0f},   0.7f, 0.6f},
+    {{ 1.0f,   -0.5f, 2.2f},   0.5f, 0.8f},
+    {{ 0.0f, -101.0f, 3.0f}, 100.0f, 0.5f},
+};
+
+// Names for printing, in the same order as the scene.
+static const char *const sphere_names[NUM_SPHERES] = {
+    "middle", "left", "right", "floor",
+};
 
 // Direction toward the light, with length 1. The light is so far away that
 // this is the same everywhere in the scene.
 static const vec3 light = {1.0f / 3.0f, 2.0f / 3.0f, -2.0f / 3.0f};
+
 static vec3 add(vec3 u, vec3 v) {
     return (vec3){u.x + v.x, u.y + v.y, u.z + v.z};
 }
@@ -88,29 +102,45 @@ static bool hit_sphere(ray r, sphere s, float *t) {
     return true;
 }
 
+// Tests the ray against every sphere and keeps the smallest t. Returns that
+// sphere's index in the scene and sets *t, or returns -1 on a miss.
+static int closest_hit(ray r, float *t) {
+    int closest = -1;
+    for (int i = 0; i < NUM_SPHERES; i++) {
+        float sphere_t;
+        if (hit_sphere(r, scene[i], &sphere_t) &&
+            (closest < 0 || sphere_t < *t)) {
+            closest = i;
+            *t = sphere_t;
+        }
+    }
+    return closest;
+}
+
 // Outward direction, with length 1, at the point the ray hits at t.
 static vec3 surface_normal(ray r, sphere s, float t) {
     vec3 hit_point = add(r.origin, scale(r.direction, t));
     return scale(subtract(hit_point, s.center), 1.0f / s.radius);
 }
 
-// Brightness of a surface with normal n: 30 facing away from the light, up to
-// 255 facing straight at it.
-static uint8_t shade(vec3 n) {
+// Brightness of a surface with normal n. Before the gray level scales it, this
+// is 30 facing away from the light, up to 255 facing straight at it.
+static uint8_t shade(vec3 n, float gray) {
     float facing = dot(n, light);
     if (facing < 0.0f) {
         facing = 0.0f;
     }
-    return round_brightness(30.0f + 225.0f * facing);
+    return round_brightness((30.0f + 225.0f * facing) * gray);
 }
 
-// Brightness seen along a ray: the shaded sphere, or the background on a miss.
+// Brightness seen along a ray: the closest sphere, or the background on a miss.
 static uint8_t trace(ray r) {
     float t;
-    if (hit_sphere(r, scene_sphere, &t)) {
-        return shade(surface_normal(r, scene_sphere, t));
+    int i = closest_hit(r, &t);
+    if (i < 0) {
+        return BACKGROUND;
     }
-    return BACKGROUND;
+    return shade(surface_normal(r, scene[i], t), scene[i].gray);
 }
 
 static void render(void) {
@@ -121,36 +151,38 @@ static void render(void) {
     }
 }
 
-static void print_shading(int x, int y) {
+static void print_pixel(int x, int y) {
     ray r = camera_ray(x, y);
     float t;
-    if (!hit_sphere(r, scene_sphere, &t)) {
-        printf("pixel (%d, %d): miss\n", x, y);
+    int i = closest_hit(r, &t);
+    if (i < 0) {
+        printf("pixel (%d, %d): background, brightness = %d\n", x, y, trace(r));
         return;
     }
-    vec3 n = surface_normal(r, scene_sphere, t);
-    printf("pixel (%d, %d): n = (%.6f, %.6f, %.6f), dot = %.6f, brightness = %d\n",
-           x, y, n.x, n.y, n.z, dot(n, light), shade(n));
+    printf("pixel (%d, %d): %s, t = %.6f, brightness = %d\n",
+           x, y, sphere_names[i], t, trace(r));
 }
 
-// Print how many hit pixels face away from the light (dot product <= 0).
-static void print_unlit_count(void) {
-    int hits = 0;
-    int unlit = 0;
+// Print how many pixels show each sphere and the background.
+static void print_pixel_counts(void) {
+    int counts[NUM_SPHERES] = {0};
+    int background = 0;
     for (int y = 0; y < HEIGHT; y++) {
         for (int x = 0; x < WIDTH; x++) {
-            ray r = camera_ray(x, y);
             float t;
-            if (!hit_sphere(r, scene_sphere, &t)) {
-                continue;
-            }
-            hits++;
-            if (dot(surface_normal(r, scene_sphere, t), light) <= 0.0f) {
-                unlit++;
+            int i = closest_hit(camera_ray(x, y), &t);
+            if (i < 0) {
+                background++;
+            } else {
+                counts[i]++;
             }
         }
     }
-    printf("hit pixels with dot <= 0: %d of %d\n", unlit, hits);
+
+    for (int i = 0; i < NUM_SPHERES; i++) {
+        printf("%s: %d pixels\n", sphere_names[i], counts[i]);
+    }
+    printf("background: %d pixels\n", background);
 }
 
 // Save the image as a binary PGM (P5) file. Returns 0 on success, -1 on error.
@@ -177,10 +209,11 @@ static int write_pgm(const char *path) {
 }
 
 int main(void) {
-    print_shading(200, 150);
-    print_shading(230, 75);
-    print_shading(200, 235);
-    print_unlit_count();
+    print_pixel(200, 150);
+    print_pixel(110, 165);
+    print_pixel(280, 180);
+    print_pixel(200, 280);
+    print_pixel_counts();
 
     render();
     if (write_pgm("images/image.pgm") != 0) {

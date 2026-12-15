@@ -41,7 +41,8 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.2 Camera rays:** work out a ray direction for each pixel, then turn the ray into a brightness. Done when the printed corner rays are right, the center test is bright in the middle, and the sky fades from dark at the top to light at the bottom.
 - [x] **1.3 One sphere:** test each ray against a sphere. Done when a flat, round circle shows up.
 - [x] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
-- [ ] **1.5 Full scene:** several spheres, closest hit, and shadow rays. Done when spheres overlap correctly and cast hard shadows.
+- [x] **1.5a Closest hit:** several spheres, keeping the nearest one each ray hits. Done when spheres overlap correctly.
+- [ ] **1.5b Shadows:** a second ray from each hit point toward the light. Done when spheres cast hard shadows.
 - [ ] **1.6 Fixed point:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
 - [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
 
@@ -66,7 +67,17 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 
 ### Sphere test
 
-- Scene for steps 1.3 and 1.4: one sphere at (0, 0, 3) with radius 1. A miss is the background gray.
+- Scene: four spheres, tested in this order. Gray is the surface's own gray level, from 0 to 1.
+
+  | Sphere | Center | Radius | Gray |
+  |---|---|---|---|
+  | Middle | (0, 0, 3) | 1 | 1.0 |
+  | Left | (-1.6, -0.3, 4) | 0.7 | 0.6 |
+  | Right | (1.0, -0.5, 2.2) | 0.5 | 0.8 |
+  | Floor | (0, -101, 3) | 100 | 0.5 |
+
+- The floor is a sphere big enough to look nearly flat. Its top is at y = -1, where it touches the middle sphere.
+- Closest hit: test the ray against every sphere and keep the one with the smallest `t > 0`. If none hit, it's a miss and the pixel is the background gray. Every `t` uses the same `d`, so comparing `t` is the same as comparing distance.
 - A point on the ray is `origin + t * d`. It's on the sphere when its distance from the center equals the radius, which gives `a*t*t - 2*h*t + c = 0`:
   - `oc = center - origin`
   - `a = dot(d, d)`, `h = dot(d, oc)`, `c = dot(oc, oc) - radius*radius`
@@ -79,7 +90,7 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 - One directional light. The direction toward it is (1/3, 2/3, -2/3): right, up, and back toward the camera. Its length is already 1.
 - Hit point: `P = origin + t * d`
 - Surface normal: `n = (P - center) / radius`, which has length 1.
-- Brightness: `30 + 225 * max(0, dot(n, light))`, rounded to the nearest whole number. Surfaces facing away from the light get 30.
+- Brightness: `(30 + 225 * max(0, dot(n, light))) * gray`, rounded to the nearest whole number once, at the end. Surfaces facing away from the light get `30 * gray`.
 
 ### Output
 
@@ -89,7 +100,7 @@ Suggested simplifications, not final: four spheres, fixed camera, directional li
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), and 1.4 (shading) are done. Step 1.5 (full scene) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), and 1.5a (closest hit) are done. Step 1.5b (shadows) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 
