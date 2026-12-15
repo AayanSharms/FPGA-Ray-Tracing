@@ -43,12 +43,14 @@ Do these one at a time. Don't jump ahead.
 - [x] **1.4 Shading:** find the hit point and surface normal, then set brightness from the light. Done when the circle looks like a ball.
 - [x] **1.5a Closest hit:** several spheres, keeping the nearest one each ray hits. Done when spheres overlap correctly.
 - [x] **1.5b Shadows:** a second ray from each hit point toward the light. Done when spheres cast hard shadows.
-- [ ] **1.6 Fixed point:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
+- [x] **1.6a Flat floor:** replace the floor sphere with a plane, still in float. Done when the floor is flat and still catches shadows.
+- [ ] **1.6b Number ranges:** measure the smallest and largest value of each step of the math. Done when I know how many integer bits each one needs.
+- [ ] **1.6c Fixed-point renderer:** redo the math with integers and compare bit widths. Done when it matches the float image and I can defend the widths.
 - [ ] **1.7 Test data:** save thousands of rays with their correct answers for the Phase 3 testbench.
 
 ### How the renderer works
 
-For each pixel, shoot a ray from the camera through that pixel and keep the closest sphere it hits.
+For each pixel, shoot a ray from the camera through that pixel and keep the closest surface it hits.
 
 - No hit: store the background gray.
 - Hit, but a second ray toward the light is blocked: store a dark gray.
@@ -67,17 +69,18 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 
 ### Sphere test
 
-- Scene: four spheres, tested in this order. Gray is the surface's own gray level, from 0 to 1.
+- Scene: three spheres and a flat floor, tested in this order. Gray is the surface's own gray level, from 0 to 1.
 
   | Sphere | Center | Radius | Gray |
   |---|---|---|---|
   | Middle | (0, 0, 3) | 1 | 1.0 |
   | Left | (-1.6, -0.3, 4) | 0.7 | 0.6 |
   | Right | (1.0, -0.5, 2.2) | 0.5 | 0.8 |
-  | Floor | (0, -101, 3) | 100 | 0.5 |
 
-- The floor is a sphere big enough to look nearly flat. Its top is at y = -1, where it touches the middle sphere.
-- Closest hit: test the ray against every sphere and keep the one with the smallest `t > 0`. If none hit, it's a miss and the pixel is the background gray. Every `t` uses the same `d`, so comparing `t` is the same as comparing distance.
+- Floor: a plane at y = -1 with gray 0.5 and normal (0, 1, 0). All three spheres touch it. A camera ray hits it only if `d.y < 0`, at `t = -1 / d.y`.
+- Why the floor isn't a sphere: it used to be one with radius 100, and that needed about 7 extra bits in `h*h` for camera rays (a maximum of about 3842 instead of 29).
+- Watch in 1.6b: floor points near the horizon are up to 512 away in z, so `h*h` in their shadow rays reaches about 224,000. With the floor sphere, shadow rays only reached about 4,700.
+- Closest hit: test the ray against every sphere and the floor, and keep the one with the smallest `t > 0`. If none hit, it's a miss and the pixel is the background gray. Every `t` uses the same `d`, so comparing `t` is the same as comparing distance.
 - A point on the ray is `origin + t * d`. It's on the sphere when its distance from the center equals the radius, which gives `a*t*t - 2*h*t + c = 0`:
   - `oc = center - origin`
   - `a = dot(d, d)`, `h = dot(d, oc)`, `c = dot(oc, oc) - radius*radius`
@@ -89,7 +92,7 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 
 - One directional light. The direction toward it is (1/3, 2/3, -2/3): right, up, and back toward the camera. Its length is already 1.
 - Hit point: `P = origin + t * d`
-- Surface normal: `n = (P - center) / radius`, which has length 1.
+- Surface normal: `n = (P - center) / radius` on a sphere, or (0, 1, 0) on the floor. Both have length 1.
 - Brightness: `(30 + 225 * max(0, dot(n, light))) * gray`, rounded to the nearest whole number once, at the end. Surfaces facing away from the light get `30 * gray`.
 
 ### Shadows
@@ -97,17 +100,18 @@ There is no sphere until 1.3 and no light until 1.4. Before that, brightness is 
 - If `dot(n, light) > 0`, trace a shadow ray from `P` in the light direction. If it hits any other sphere with `t > 0`, the light is blocked and the brightness is `30 * gray`.
 - If `dot(n, light) <= 0`, the brightness is already `30 * gray`, so there's no shadow ray.
 - Any hit is enough, so stop at the first one. There's no need to find the closest.
+- Floor points can be shadowed by any sphere. The floor never blocks light, so shadow rays don't test it.
 - Skip the sphere that `P` is on. A sphere can't block its own lit side, and skipping it means rounding error in `P` can't make a surface shadow itself. No small offset is needed.
 
 ### Output
 
 After all 120,000 pixels, write the image to a file. On the FPGA, the image array becomes the block RAM frame buffer.
 
-Suggested simplifications, not final: four spheres, fixed camera, directional light, one shared sphere-test unit, everything at 40 MHz to start.
+Suggested simplifications, not final: three spheres and a flat floor, fixed camera, directional light, one shared sphere-test unit, everything at 40 MHz to start.
 
 ## Status
 
-- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), and 1.5b (shadows) are done. Step 1.6 (fixed point) is next, as of Dec 15, 2026.
+- Steps 1.1 (image output), 1.2 (camera rays), 1.3 (one sphere), 1.4 (shading), 1.5a (closest hit), 1.5b (shadows), and 1.6a (flat floor) are done. Step 1.6b (number ranges) is next, as of Dec 15, 2026.
 - Update this section and the checkboxes when I confirm a step works.
 - Bit widths and number formats: not chosen yet. Settle these in C before writing the Phase 3 hardware.
 

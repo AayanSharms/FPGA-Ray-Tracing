@@ -29,17 +29,25 @@ typedef struct {
     float gray;  // 0 is black, 1 is full brightness
 } sphere;
 
-#define NUM_SPHERES 4
+#define NUM_SPHERES 3
 
 static const sphere scene[NUM_SPHERES] = {
-    {{ 0.0f,    0.0f, 3.0f},   1.0f, 1.0f},
-    {{-1.6f,   -0.3f, 4.0f},   0.7f, 0.6f},
-    {{ 1.0f,   -0.5f, 2.2f},   0.5f, 0.8f},
-    {{ 0.0f, -101.0f, 3.0f}, 100.0f, 0.5f},
+    {{ 0.0f,  0.0f, 3.0f}, 1.0f, 1.0f},
+    {{-1.6f, -0.3f, 4.0f}, 0.7f, 0.6f},
+    {{ 1.0f, -0.5f, 2.2f}, 0.5f, 0.8f},
 };
 
-// Names for printing, in the same order as the scene.
-static const char *const sphere_names[NUM_SPHERES] = {
+// The floor is a flat plane facing straight up.
+static const float floor_y = -1.0f;
+static const float floor_gray = 0.5f;
+static const vec3 floor_normal = {0.0f, 1.0f, 0.0f};
+
+// A surface is a sphere's index in the scene, or FLOOR.
+#define FLOOR        NUM_SPHERES
+#define NUM_SURFACES (NUM_SPHERES + 1)
+
+// Names for printing, in surface order.
+static const char *const surface_names[NUM_SURFACES] = {
     "middle", "left", "right", "floor",
 };
 
@@ -102,30 +110,43 @@ static bool hit_sphere(ray r, sphere s, float *t) {
     return true;
 }
 
-// Tests the ray against every sphere and keeps the smallest t. Returns that
-// sphere's index in the scene and sets *t, or returns -1 on a miss.
+// Returns whether a camera ray hits the floor, and sets *t if it does. The
+// camera is at y = 0, so the ray reaches the floor where t * direction.y is
+// floor_y. Rays that are level or pointing up never get there.
+static bool hit_floor(ray r, float *t) {
+    if (r.direction.y >= 0.0f) {
+        return false;
+    }
+    *t = floor_y / r.direction.y;
+    return true;
+}
+
+// Tests a camera ray against every surface and keeps the smallest t. Returns
+// that surface and sets *t, or returns -1 on a miss.
 static int closest_hit(ray r, float *t) {
     int closest = -1;
-    for (int i = 0; i < NUM_SPHERES; i++) {
-        float sphere_t;
-        if (hit_sphere(r, scene[i], &sphere_t) &&
-            (closest < 0 || sphere_t < *t)) {
+    for (int i = 0; i < NUM_SURFACES; i++) {
+        float new_t;
+        bool hit = (i == FLOOR) ? hit_floor(r, &new_t)
+                                : hit_sphere(r, scene[i], &new_t);
+        if (hit && (closest < 0 || new_t < *t)) {
             closest = i;
-            *t = sphere_t;
+            *t = new_t;
         }
     }
     return closest;
 }
 
-// Whether another sphere blocks the light from reaching point p on the sphere
-// at the given index. Any hit will do, so this stops at the first one. A sphere
-// can't block its own lit side, so it's skipped. That saves a test and means
-// rounding error in p can never make a surface shadow itself.
-static bool in_shadow(vec3 p, int index) {
+// Whether a sphere blocks the light from reaching point p on the given surface.
+// Any hit will do, so this stops at the first one. A sphere can't block its own
+// lit side, so it's skipped. That saves a test and means rounding error in p
+// can never make a surface shadow itself. The floor is never tested, because
+// the light is above it and everything else is too.
+static bool in_shadow(vec3 p, int surface) {
     ray to_light = {p, light};
     for (int i = 0; i < NUM_SPHERES; i++) {
         float t;  // how far away the blocker is doesn't matter
-        if (i != index && hit_sphere(to_light, scene[i], &t)) {
+        if (i != surface && hit_sphere(to_light, scene[i], &t)) {
             return true;
         }
     }
@@ -136,12 +157,20 @@ static vec3 point_at(ray r, float t) {
     return add(r.origin, scale(r.direction, t));
 }
 
-// Outward direction, with length 1, at point p on the sphere.
-static vec3 surface_normal(vec3 p, sphere s) {
+// Outward direction, with length 1, at point p on the given surface.
+static vec3 surface_normal(vec3 p, int surface) {
+    if (surface == FLOOR) {
+        return floor_normal;
+    }
+    sphere s = scene[surface];
     return scale(subtract(p, s.center), 1.0f / s.radius);
 }
 
-// Brightness seen along a ray: the closest sphere, or the background on a miss.
+static float surface_gray(int surface) {
+    return (surface == FLOOR) ? floor_gray : scene[surface].gray;
+}
+
+// Brightness seen along a ray: the closest surface, or the background on a miss.
 // Before the gray level scales it, a surface is 30 with no direct light, up to
 // 255 facing straight at the light.
 static uint8_t trace(ray r) {
@@ -152,12 +181,12 @@ static uint8_t trace(ray r) {
     }
 
     vec3 p = point_at(r, t);
-    float facing = dot(surface_normal(p, scene[i]), light);
+    float facing = dot(surface_normal(p, i), light);
     // The shadow ray is only traced when the surface faces the light.
     if (facing <= 0.0f || in_shadow(p, i)) {
         facing = 0.0f;
     }
-    return round_brightness((30.0f + 225.0f * facing) * scene[i].gray);
+    return round_brightness((30.0f + 225.0f * facing) * surface_gray(i));
 }
 
 static void render(void) {
@@ -179,38 +208,43 @@ static void print_pixel(int x, int y) {
 
     vec3 p = point_at(r, t);
     const char *state = "lit";
-    if (dot(surface_normal(p, scene[i]), light) <= 0.0f) {
+    if (dot(surface_normal(p, i), light) <= 0.0f) {
         state = "faces away from the light";
     } else if (in_shadow(p, i)) {
         state = "in shadow";
     }
-    printf("pixel (%d, %d): %s, %s, brightness = %d\n",
-           x, y, sphere_names[i], state, trace(r));
+    printf("pixel (%d, %d): %s, t = %.6f, %s, brightness = %d\n",
+           x, y, surface_names[i], t, state, trace(r));
 }
 
-// Print how many pixels on each sphere face the light but are blocked.
-static void print_shadow_counts(void) {
-    int blocked[NUM_SPHERES] = {0};
+// Print how many pixels show each surface and the background, and how many on
+// each surface face the light but are blocked.
+static void print_counts(void) {
+    int shown[NUM_SURFACES] = {0};
+    int blocked[NUM_SURFACES] = {0};
+    int background = 0;
     for (int y = 0; y < HEIGHT; y++) {
         for (int x = 0; x < WIDTH; x++) {
             ray r = camera_ray(x, y);
             float t;
             int i = closest_hit(r, &t);
             if (i < 0) {
+                background++;
                 continue;
             }
+            shown[i]++;
             vec3 p = point_at(r, t);
-            if (dot(surface_normal(p, scene[i]), light) > 0.0f &&
-                in_shadow(p, i)) {
+            if (dot(surface_normal(p, i), light) > 0.0f && in_shadow(p, i)) {
                 blocked[i]++;
             }
         }
     }
 
-    for (int i = 0; i < NUM_SPHERES; i++) {
-        printf("%s: %d pixels face the light but are blocked\n",
-               sphere_names[i], blocked[i]);
+    for (int i = 0; i < NUM_SURFACES; i++) {
+        printf("%s: %d pixels, %d face the light but are blocked\n",
+               surface_names[i], shown[i], blocked[i]);
     }
+    printf("background: %d pixels\n", background);
 }
 
 // Save the image as a binary PGM (P5) file. Returns 0 on success, -1 on error.
@@ -241,7 +275,8 @@ int main(void) {
     print_pixel(110, 165);
     print_pixel(150, 230);
     print_pixel(200, 280);
-    print_shadow_counts();
+    print_pixel(20, 160);
+    print_counts();
 
     render();
     if (write_pgm("images/image.pgm") != 0) {
